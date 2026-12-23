@@ -20,7 +20,6 @@ TERM = "202710"  # Spring 2027
 #   "seats_only": True means no waitlist alerts, just open seats
 COURSES = [
     ("IT", "206", {}),
-    ("STAT", "250", {}),
     ("ENGH", "302", {"only": "Natural Sci", "seats_only": True}),
 ]
 ONLINE_ONLY = True
