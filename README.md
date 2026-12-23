@@ -4,7 +4,7 @@ Sends a phone alert when a seat opens in a full online class at George Mason Uni
 
 ## Why I made it
 
-Good online sections fill up fast, and the app many students use only let us track one class. I wanted something that could watch several classes at once and keep running without a laptop left on.
+Another student needed online classes that were already full, and the app we tried only tracks one class. I wanted something that could watch several at once and keep going without a laptop left on.
 
 ## How it works
 
@@ -23,6 +23,15 @@ It only sends alerts. It doesn't log in or register for anyone.
 - **Labs and lectures:** when two parts must be added together, the alert lists the other part too.
 - **It tells me when it breaks:** after 3 checks in a row with problems, it sends a warning.
 - **It knows when to stop:** it quits checking after the deadline to add classes.
+
+## How I used AI
+
+I built this with help from Claude, which I used to write code. I decided what the bot should do:
+
+- Watch only online sections, because that's what was needed
+- Run on GitHub and alert a phone, so it doesn't depend on my laptop
+- Take out classes whose waitlists were already full, since there was no way in
+- For one class, watch only the natural science sections and alert only for open seats, not the waitlist
 
 ## Built with
 
