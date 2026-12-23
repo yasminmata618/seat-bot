@@ -2,28 +2,57 @@ name: GMU seat bot
 
 on:
   schedule:
-    - cron: "3-58/5 * * * *"  # off the busy :00/:05 marks
+    - cron: "17 * * * *"  # backup, in case the chain of runs ever breaks
   workflow_dispatch:
+    inputs:
+      auto:
+        description: Leave this off (the bot uses it to restart itself)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: write  # lets a finished run start the next one
 
+# Only one run at a time. Pressing "Run workflow" replaces the current run.
 concurrency:
   group: seat-bot
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && !inputs.auto }}
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         with:
           path: state.json
           key: seats-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: seats-
       - run: pip3 install --break-system-packages requests
-      - run: python3 gmu_seat_bot.py
+      - name: Watch for seats
+        run: python3 -u gmu_seat_bot.py
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' && !inputs.auto }}
+      - uses: actions/cache/save@v5
+        if: always()
+        continue-on-error: true
+        with:
+          path: state.json
+          key: seats-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Pause after a failure
+        if: failure()
+        run: sleep 600
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 gmu_seat_bot.py --active || exit 0
+          for i in 1 2 3 4 5; do
+            gh workflow run seats.yml --ref main -f auto=true && exit 0
+            sleep 60
+          done
+          exit 1
