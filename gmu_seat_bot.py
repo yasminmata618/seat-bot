@@ -15,13 +15,13 @@ import requests
 
 # ---------------- EDIT THIS PART ----------------
 TERM = "202710"  # Spring 2027
+# Optional settings per course:
+#   "only": keep sections with this text in the title or note
+#   "seats_only": True means no waitlist alerts, just open seats
 COURSES = [
-    ("IT", "102"),
-    ("IT", "206"),
-    ("IT", "207"),
-    ("IT", "216"),
-    ("IT", "223"),
-    ("STAT", "250"),
+    ("IT", "206", {}),
+    ("STAT", "250", {}),
+    ("ENGH", "302", {"only": "Natural Sci", "seats_only": True}),
 ]
 ONLINE_ONLY = True
 STOP_AFTER = date(2027, 1, 27)  # add deadline is Jan 26; GitHub runs on UTC time
@@ -34,28 +34,47 @@ STATE_FILE = "state.json"
 RANK = {"FULL": 0, "WAITLIST": 1, "OPEN": 2}
 
 
+def wanted(x, subject, number, options):
+    text = f"{x.get('courseTitle') or ''} {x.get('note') or ''}".lower()
+    return (x["subject"] == subject and x["courseNumber"] == number
+            and (not ONLINE_ONLY or x["campusDescription"] == "Online")
+            and options.get("only", "").lower() in text)
+
+
+def fetch_course(s, subject, number):
+    """Return every section of a course, reading all pages of results."""
+    # Without this reset, Banner repeats the previous search's results.
+    s.get(f"{BASE}/classSearch/resetDataForm", timeout=30).raise_for_status()
+    rows = []
+    while True:
+        r = s.get(f"{BASE}/searchResults/searchResults", params={
+            "txt_subject": subject, "txt_courseNumber": number,
+            "txt_term": TERM, "pageOffset": len(rows), "pageMaxSize": 50,
+            "sortColumn": "sequenceNumber", "sortDirection": "asc",
+        }, timeout=30)
+        r.raise_for_status()
+        result = r.json()
+        page = result.get("data") or []
+        rows += page
+        if not page or len(rows) >= result["totalCount"]:
+            return rows
+        time.sleep(1)
+
+
 def fetch_all():
     """Return ({crn: section}, [errors]) for every watched course."""
     s = requests.Session()
     s.get(f"{BASE}/term/search", params={"mode": "search", "term": TERM},
           timeout=30).raise_for_status()
     sections, errors = {}, []
-    for subject, number in COURSES:
+    for subject, number, options in COURSES:
         try:
-            # Without this reset, Banner repeats the previous search's results.
-            s.get(f"{BASE}/classSearch/resetDataForm", timeout=30).raise_for_status()
-            r = s.get(f"{BASE}/searchResults/searchResults", params={
-                "txt_subject": subject, "txt_courseNumber": number,
-                "txt_term": TERM, "pageOffset": 0, "pageMaxSize": 50,
-                "sortColumn": "subjectDescription", "sortDirection": "asc",
-            }, timeout=30)
-            r.raise_for_status()
-            found = [x for x in (r.json().get("data") or [])
-                     if x["subject"] == subject and x["courseNumber"] == number
-                     and (not ONLINE_ONLY or x["campusDescription"] == "Online")]
+            found = [x for x in fetch_course(s, subject, number)
+                     if wanted(x, subject, number, options)]
             if not found:
                 errors.append(f"{subject} {number}: no matching sections returned")
             for x in found:
+                x["seats_only"] = options.get("seats_only", False)
                 sections[x["courseReferenceNumber"]] = x
         except (requests.RequestException, ValueError, KeyError) as e:
             errors.append(f"{subject} {number}: {e}")
@@ -72,7 +91,7 @@ def status(x):
     # it only counts as OPEN when nobody is on the waitlist.
     if x["seatsAvailable"] > 0 and x["waitCount"] == 0:
         return "OPEN"
-    if x["waitAvailable"] > 0:
+    if x["waitAvailable"] > 0 and not x["seats_only"]:
         return "WAITLIST"
     return "FULL"
 
