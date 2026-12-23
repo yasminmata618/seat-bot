@@ -1,15 +1,18 @@
 """
 GMU seat bot (GitHub Actions version).
 
-GitHub runs this about every 5 minutes. Each run checks every watched section
-once and sends phone alerts through ntfy when something opens up. What it saw
-is kept in state.json between runs, so the same opening isn't sent twice.
+One run checks every watched section every few minutes for about 5 hours, then
+the workflow starts the next run. Phone alerts go through ntfy. What it saw is
+kept in state.json between runs, so the same opening isn't sent twice.
+
+To stop it early: Actions > GMU seat bot > "..." > Disable workflow, then
+cancel the run that is in progress.
 """
 import json
 import os
 import sys
 import time
-from datetime import date
+from datetime import date, datetime
 
 import requests
 
@@ -23,6 +26,8 @@ COURSES = [
     ("ENGH", "302", {"only": "Natural Sci", "seats_only": True}),
 ]
 ONLINE_ONLY = True
+CHECK_EVERY_SECONDS = 180
+RUN_MINUTES = 4  # GitHub ends any run at 6 hours
 STOP_AFTER = date(2027, 1, 27)  # add deadline is Jan 26; GitHub runs on UTC time
 # ------------------------------------------------
 
@@ -154,39 +159,57 @@ def load_state():
         return {"last": {}, "bad_checks": 0}
 
 
-def main():
-    if not NTFY_TOPIC:
-        sys.exit("NTFY_TOPIC secret is missing. Add it under Settings > "
-                 "Secrets and variables > Actions.")
-    if date.today() > STOP_AFTER:
-        print("The add deadline has passed, nothing to do.")
-        return
-    state = load_state()
+def check(state, first):
+    """Do one full check and save what was seen."""
     try:
         sections, errors = fetch_all()
-    except requests.RequestException as e:
+    except Exception as e:  # keep running whatever GMU's site sends back
         sections, errors = {}, [f"GMU site: {e}"]
+    counts = [status(x) for x in sections.values()]
+    print(f"[{datetime.now():%b %d %H:%M} UTC] {len(counts)} sections, "
+          f"{counts.count('OPEN')} open, {len(errors)} problems")
     for x in sections.values():
-        print(describe(x))
+        if first or status(x) == "OPEN":
+            print("  " + describe(x))
     for e in errors:
-        print(f"PROBLEM {e}")
+        print(f"  PROBLEM {e}")
 
-    if MANUAL:
+    if first and MANUAL:
         if errors:
-            sent = notify("Seat bot has a problem", "\n".join(errors)[:500], 4)
+            notify("Seat bot has a problem", "\n".join(errors)[:500], 4)
         else:
-            sent = notify("Seat bot is working",
-                          f"Watching {len(sections)} online sections:\n"
-                          + "\n".join(f"{name(x)}: {status(x)}" for x in sections.values()), 4)
-        if errors or not sent:
-            sys.exit("Setup check failed, see the messages above.")
+            notify("Seat bot is working",
+                   f"Checking {len(sections)} online sections every "
+                   f"{CHECK_EVERY_SECONDS // 60} minutes:\n"
+                   + "\n".join(f"{name(x)}: {status(x)}" for x in sections.values()), 4)
 
     process(sections, state["last"])
     state["bad_checks"] = state["bad_checks"] + 1 if errors else 0
-    if state["bad_checks"] == 3:
+    if state["bad_checks"] == 10:  # about 30 minutes in a row
         notify("Seat bot is having trouble", "\n".join(errors)[:500], 4)
     with open(STATE_FILE, "w") as f:
         json.dump(state, f)
+
+
+def main():
+    active = date.today() <= STOP_AFTER
+    if "--active" in sys.argv:  # the workflow asks this before restarting
+        sys.exit(0 if active else 1)
+    if not active:
+        print("The add deadline has passed, nothing to do.")
+        return
+    if not NTFY_TOPIC:
+        sys.exit("NTFY_TOPIC secret is missing. Add it under Settings > "
+                 "Secrets and variables > Actions.")
+    state = load_state()
+    end = time.monotonic() + RUN_MINUTES * 60
+    first = True
+    while date.today() <= STOP_AFTER:
+        check(state, first)
+        first = False
+        if time.monotonic() + CHECK_EVERY_SECONDS > end:
+            return
+        time.sleep(CHECK_EVERY_SECONDS)
 
 
 if __name__ == "__main__":
