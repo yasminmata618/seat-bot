@@ -27,7 +27,7 @@ COURSES = [
 ]
 ONLINE_ONLY = True
 CHECK_EVERY_SECONDS = 180
-RUN_MINUTES = 4  # GitHub ends any run at 6 hours
+RUN_MINUTES = 300  # GitHub ends any run at 6 hours
 STOP_AFTER = date(2027, 1, 27)  # add deadline is Jan 26; GitHub runs on UTC time
 # ------------------------------------------------
 
