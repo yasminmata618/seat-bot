@@ -1,0 +1,29 @@
+name: GMU seat bot
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seat-bot
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: state.json
+          key: seats-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: seats-
+      - run: pip3 install --break-system-packages requests
+      - run: python3 gmu_seat_bot.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
